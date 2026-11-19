@@ -1,0 +1,108 @@
+{
+  "name": "serpapi-search-tools",
+  "version": "0.1.0",
+  "description": "Typed SerpApi search tools for JavaScript and TypeScript AI agents.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./openai": {
+      "types": "./dist/openai.d.ts",
+      "default": "./dist/openai.js"
+    },
+    "./langchain": {
+      "types": "./dist/langchain.d.ts",
+      "default": "./dist/langchain.js"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.ts",
+      "default": "./dist/ai.js"
+    },
+    "./mastra": {
+      "types": "./dist/mastra.d.ts",
+      "default": "./dist/mastra.js"
+    },
+    "./claude-agent-sdk": {
+      "types": "./dist/claude-agent-sdk.d.ts",
+      "default": "./dist/claude-agent-sdk.js"
+    },
+    "./google-adk": {
+      "types": "./dist/google-adk.d.ts",
+      "default": "./dist/google-adk.js"
+    },
+    "./tanstack-ai": {
+      "types": "./dist/tanstack-ai.d.ts",
+      "default": "./dist/tanstack-ai.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:package": "node test/package-smoke.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.142",
+    "@google/adk": "^2.0.0",
+    "@langchain/core": "^1.0.0",
+    "@mastra/core": "^1.0.0",
+    "@openai/agents": "^0.21.0 || ^0.22.0",
+    "@tanstack/ai": "^1.0.0",
+    "ai": "^7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@mastra/core": {
+      "optional": true
+    },
+    "@langchain/core": {
+      "optional": true
+    },
+    "@openai/agents": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    },
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    },
+    "@google/adk": {
+      "optional": true
+    },
+    "@tanstack/ai": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.322",
+    "@google/adk": "^2.4.0",
+    "@langchain/core": "^1.3.6",
+    "@mastra/core": "^1.82.0",
+    "@openai/agents": "^0.22.0",
+    "@tanstack/ai": "^1.4.0",
+    "@types/node": "^26.6.6",
+    "ai": "^7.0.166",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "zod": "^4.6.7"
+  }
+}
