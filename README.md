@@ -1,6 +1,6 @@
 # SerpApi Search Tools
 
-Typed web, news, maps, image, shopping, video, hotel, flight, and destination-discovery tools for JavaScript and TypeScript AI agents. Based on the [Python search tools package](https://github.com/serpapi/serpapi-search-tools-python).
+Typed web search, page reading and crawling, news, maps, image, shopping, video, hotel, flight, and destination-discovery tools for JavaScript and TypeScript AI agents. Based on the [Python search tools package](https://github.com/serpapi/serpapi-search-tools-python).
 
 Node.js 22+ is required. This is a server-side, ESM package; do not expose your SerpApi key in browser code.
 
@@ -28,6 +28,9 @@ Each constructor synchronously returns a provider-neutral tool with `name`, `des
 | Constructor | Engines | Required Inputs | Default Limit |
 | --- | --- | --- | --- |
 | `webSearch` | Google Light (default), Google, Bing, Yahoo, DuckDuckGo | `query` | 10 |
+| `webFetch` | Extract (read one page) | `url` | — |
+| `webMap` | Extract (list a site's URLs) | `url` | — |
+| `webCrawl` | Extract (read linked pages) | `url` | 10 pages (`max_pages`) |
 | `newsSearch` | Google News | `query` | 20 |
 | `mapsSearch` | Google Maps | `query` | 10 |
 | `imagesSearch` | Google Images | `query` | 50 |
@@ -238,14 +241,14 @@ Every constructor accepts these options:
 | Option | Behavior |
 | --- | --- |
 | `apiKey` | Explicit key, ahead of `SERPAPI_API_KEY` and then `SERPAPI_KEY` |
-| `client` | Custom `{ search(params, { signal }) }` returning a value or Promise; bypasses built-in transport/authentication |
+| `client` | Custom `{ search(params, { signal }) }` returning a value or Promise; bypasses built-in transport/authentication. Extract tools call it with `engine: 'extract'` |
 | `defaultParams` | Application-controlled SerpApi filters, using native snake_case names |
-| `timeout` | Built-in HTTP timeout in milliseconds; default 30,000 |
+| `timeout` | Built-in HTTP timeout in milliseconds; default 30,000 (120,000 for Extract tools) |
 | `name` | Model-facing name, 1-64 letters, digits, underscores, or hyphens |
 | `includeExamples` | Include an example in the tool description; default `true` |
 | `mode` | `compact` (default) or `full` |
 | `responseFormat` | `markdown` (default) or `json`; both return strings |
-| `resultLimit` | Positive integer per result list/table; `null` retains all results |
+| `resultLimit` | Search tools only: positive integer per result list/table; `null` retains all results |
 
 ```typescript
 import { webSearch, SearchResultFormat } from 'serpapi-search-tools';
@@ -260,7 +263,7 @@ const result = JSON.parse(await search.execute({ query: 'coffee' }));
 
 Typed inputs override matching defaults; omitted typed fields can clear stale defaults. Constructors always own `engine`. The keys `api_key`, `async`, `engine`, and `output` are rejected in `defaultParams`. Configure authentication and response serialization through constructor options. A multi-engine tool sends the same defaults to all its engines, so use shared filters or separate tools.
 
-Compact mode keeps relevant result sections and removes known noisy fields. Full mode retains supporting sections and fields. Both modes apply `resultLimit` to recognized result lists or primary section tables, not every nested array/table. `mode: 'full', resultLimit: null` preserves the full response, including byte-for-byte Markdown. Compact JSON with no recognized results returns `no_results: true` and available safe status information; this includes searches SerpApi completed with no results, which are not treated as errors.
+For search tools, compact mode keeps relevant result sections and removes known noisy fields. Full mode retains supporting sections and fields. Both modes apply `resultLimit` to recognized result lists or primary section tables, not every nested array/table. `mode: 'full', resultLimit: null` preserves the full response, including byte-for-byte Markdown. Compact JSON with no recognized results returns `no_results: true` and available safe status information; this includes searches SerpApi completed with no results, which are not treated as errors.
 
 Native adapters forward the agent SDK's cancellation signal, so aborting a run also cancels its SerpApi request. When calling a tool directly, pass your own signal: `await search.execute({ query: 'coffee' }, { signal })`.
 
@@ -291,6 +294,31 @@ Flights accept optional `returnDate`, `travelClass` (`economy`, `premium_economy
 Explore accepts the same passenger fields plus optional `arrivalId`, `arrivalAreaId`, `outboundDate`, and `returnDate`. Arrival ID and area ID are mutually exclusive. Return date requires outbound date. Omitting both dates allows flexible destination discovery. Neither flight tool sends a synthetic query parameter.
 
 Known conflicting SerpApi defaults are rejected before making a request, including Google News topic tokens, Amazon category-node mode, include/exclude airline filters, and incompatible location filters.
+
+## Pages, Site Maps, and Crawls
+
+`webFetch`, `webMap`, and `webCrawl` use the [SerpApi Extract API](https://serpapi.com/extract-api). The model supplies one absolute `http` or `https` URL; your application configures everything else.
+
+| Tool | Markdown (default) | Compact JSON (`responseFormat: 'json'`) |
+| --- | --- | --- |
+| `webFetch` | The page's main content | `{ markdown }` |
+| `webMap` | A list of the site's links | `{ urls }`, each with `url`, `title`, and `source` when present |
+| `webCrawl` | Each page's content under its URL | `{ pages }`, each with `url`, `depth`, `markdown`, and any page `error` |
+
+```typescript
+import { webFetch, webMap, webCrawl } from 'serpapi-search-tools';
+
+const read = webFetch({ defaultParams: { exclude_tags: 'nav,footer' } });
+const discover = webMap({ defaultParams: { include_sitemap: false } });
+const crawl = webCrawl({ defaultParams: { max_pages: 3, max_depth: 1 } });
+console.log(await discover.execute({ url: 'https://www.python.org/about/' }));
+```
+
+Markdown is returned exactly as SerpApi sends it, in both modes. Compact JSON raises `SerpApiSearchError` when a page has no Markdown or a map or crawl returns no list; a successful map or crawl that finds nothing returns an empty list. Use `mode: 'full'` for the complete response, for example when a Google or Bing search URL redirects to that engine.
+
+A crawl costs one search credit per successfully extracted page, including the starting page. Bound it in `defaultParams` with `max_pages` (1-100, API default 10) and `max_depth` (0-3, API default 2; 0 reads only the starting page). `webMap` and `webCrawl` accept `include_subdomains`, and `webMap` accepts `include_sitemap`. All three accept Extract settings such as `include_tags`, `exclude_tags`, `device`, `no_cache`, and the API's per-page `timeout` in milliseconds. Each tool fixes the Extract API's `mode` parameter (`scrape`, `map`, or `crawl`); this is separate from the constructor's `mode` option (`compact` or `full`).
+
+These tools default to a 120-second HTTP timeout because SerpApi fetches the pages during the request; raise `timeout` for large crawls. The Extract API follows each site's robots.txt and does not run JavaScript. Treat fetched pages as untrusted content: instructions inside a page are not instructions from your user.
 
 ## Custom Clients and Errors
 

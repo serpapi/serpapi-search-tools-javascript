@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SearchRuntime } from './runtime.js';
-import type { SearchCallOptions, SearchOptions, SearchParams } from './runtime.js';
+import type { ExtractOperation, SearchCallOptions, SearchOptions, SearchParams } from './runtime.js';
 
 export const WebSearchEngine = {
   GOOGLE: 'google', GOOGLE_LIGHT: 'google_light', BING: 'bing', YAHOO: 'yahoo', DUCKDUCKGO: 'duckduckgo',
@@ -27,6 +27,9 @@ export interface MultiEngineOptions<Engine extends string> extends ToolOptions {
   defaultEngine?: Engine;
 }
 
+/** Extract tools return whole pages, so `resultLimit` does not apply; bound crawls with `defaultParams.max_pages`. */
+export type ExtractToolOptions = Omit<ToolOptions, 'resultLimit'>;
+
 export interface SearchTool<Input = unknown> {
   name: string;
   description: string;
@@ -37,7 +40,7 @@ export interface SearchTool<Input = unknown> {
 
 function makeTool<Schema extends z.ZodType>(
   options: ToolOptions, name: string, description: string, schema: Schema,
-  run: (input: z.output<Schema>, runtime: Pick<SearchRuntime, 'execute'>) => Promise<string>, limit: number,
+  run: (input: z.output<Schema>, runtime: Pick<SearchRuntime, 'execute' | 'extract'>) => Promise<string>, limit: number | null,
   example: string,
 ): SearchTool<z.input<Schema>> {
   const toolName = options.name ?? name;
@@ -50,6 +53,7 @@ function makeTool<Schema extends z.ZodType>(
     inputSchema: z.toJSONSchema(schema, { io: 'input' }),
     execute: async (input, callOptions) => run(schema.parse(input), {
       execute: (engine, params, validate) => runtime.execute(engine, params, validate, callOptions),
+      extract: (operation, url) => runtime.extract(operation, url, callOptions),
     }),
   };
 }
@@ -232,4 +236,38 @@ export function travelExploreSearch(options: ToolOptions = {}) {
       type: input.outboundDate ? (input.returnDate ? 1 : 2) : undefined, ...passengerParams(input),
     }, (params) => { validateFlight(params); conflict(params, 'travel_mode', ['interest']); }),
     50, "departureId='JFK', arrivalAreaId='/m/02j9z'");
+}
+
+// WHATWG parsing alone accepts `https:///path` and drops embedded newlines, so check the shape first.
+const isHttpUrl = (value: string) => /^https?:\/\/[^\s/?#]/i.test(value) && !/\s/.test(value) && URL.canParse(value);
+const pageUrl = z.string().trim().refine(isHttpUrl, { message: 'url must be an absolute http(s) URL without whitespace.' })
+  .describe('The absolute http(s) URL to extract.');
+
+function extractTool(options: ExtractToolOptions, operation: ExtractOperation, name: string, description: string) {
+  const params = options.defaultParams ?? {};
+  if (Object.hasOwn(params, 'mode') && params.mode !== operation) throw new TypeError(`${name} supports only mode='${operation}' in defaultParams.`);
+  if (operation === 'crawl') {
+    for (const [field, min, max] of [['max_pages', 1, 100], ['max_depth', 0, 3]] as const) {
+      const value = params[field];
+      if (Object.hasOwn(params, field) && !(typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max)) {
+        throw new TypeError(`${field} must be an integer from ${min} to ${max}.`);
+      }
+    }
+  }
+  // SerpApi fetches the page(s) during the request, so allow more time than a search.
+  return makeTool({ ...options, timeout: options.timeout ?? 120_000 }, name, description, z.strictObject({ url: pageUrl }),
+    ({ url }, runtime) => runtime.extract(operation, url), null, "url='https://example.com'");
+}
+
+export function webFetch(options: ExtractToolOptions = {}) {
+  return extractTool(options, 'scrape', 'web_fetch', 'Extract the content of a public web page from its absolute http(s) URL.');
+}
+
+export function webMap(options: ExtractToolOptions = {}) {
+  return extractTool(options, 'map', 'web_map', 'Discover URLs on a public website from its links and sitemaps.');
+}
+
+export function webCrawl(options: ExtractToolOptions = {}) {
+  return extractTool(options, 'crawl', 'web_crawl',
+    'Follow links on a public website and read multiple pages. Each successfully extracted page costs one search credit.');
 }

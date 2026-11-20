@@ -1,6 +1,13 @@
 import { formatJson, formatMarkdown } from './results.js';
 
 export type SearchParams = Record<string, unknown>;
+export type ExtractOperation = 'scrape' | 'map' | 'crawl';
+
+// Fields compact JSON keeps for each map URL or crawled page.
+const extractLists = {
+  map: ['urls', ['url', 'title', 'source']],
+  crawl: ['pages', ['url', 'depth', 'markdown', 'error']],
+} as const;
 
 export interface SearchCallOptions {
   /** Cancels the request, for example when the agent run is aborted. */
@@ -15,7 +22,7 @@ export interface SearchOptions {
   apiKey?: string;
   client?: SearchClient;
   defaultParams?: SearchParams;
-  /** Request timeout in milliseconds. Defaults to 30 seconds. */
+  /** Request timeout in milliseconds. Defaults to 30 seconds, or 120 seconds for the Extract tools. */
   timeout?: number;
   mode?: 'compact' | 'full';
   responseFormat?: 'markdown' | 'json';
@@ -76,9 +83,46 @@ export class SearchRuntime {
     }
     params.engine = engine;
     validate?.(params);
-    const format = this.options.responseFormat ?? 'markdown';
-    if (format === 'markdown') params.output = 'md';
-    const apiKey = this.options.apiKey ?? process.env.SERPAPI_API_KEY ?? process.env.SERPAPI_KEY;
+    if ((this.options.responseFormat ?? 'markdown') === 'markdown') params.output = 'md';
+    const apiKey = this.apiKey();
+    const result = await this.request(params, apiKey, callOptions);
+    const compact = this.options.mode !== 'full';
+    const limit = this.options.resultLimit === undefined ? 10 : this.options.resultLimit;
+    if (typeof result === 'string') return formatMarkdown(result, engine, compact, limit);
+    // SerpApi reports empty searches as `error` with a Success status; real failures never have that status.
+    const metadata = result.search_metadata as SearchParams | undefined;
+    if (result.error && metadata?.status !== 'Success') {
+      throw new SerpApiSearchError(`SerpApi returned a search error${errorReason(result, apiKey) || '.'}`);
+    }
+    return formatJson(result, engine, compact, limit);
+  }
+
+  /** Runs one Extract API request: `scrape` reads a page, `map` lists a site's URLs, and `crawl` reads linked pages. */
+  async extract(operation: ExtractOperation, url: string, callOptions?: SearchCallOptions): Promise<string> {
+    const params: SearchParams = { ...structuredClone(this.options.defaultParams ?? {}), engine: 'extract', url, mode: operation };
+    const markdown = (this.options.responseFormat ?? 'markdown') === 'markdown';
+    const compact = !markdown && this.options.mode !== 'full';
+    if (markdown) params.output = 'md';
+    if (compact) {
+      // Ask SerpApi for only the fields compact JSON keeps.
+      if (operation !== 'map') params.include_markdown = true;
+      params.json_restrictor = operation === 'scrape' ? 'markdown,error'
+        : `${extractLists[operation][0]}[].{${extractLists[operation][1].join(',')}},error,search_parameters.engine,search_metadata.status`;
+    }
+    const apiKey = this.apiKey();
+    const result = await this.request(params, apiKey, callOptions);
+    if (typeof result === 'string') return result;
+    if (result.error) throw new SerpApiSearchError(`SerpApi extraction failed${errorReason(result, apiKey) || '.'}`);
+    return JSON.stringify(compact ? compactExtract(result, operation) : result);
+  }
+
+  private apiKey(): string | undefined {
+    return this.options.apiKey ?? process.env.SERPAPI_API_KEY ?? process.env.SERPAPI_KEY;
+  }
+
+  // Returns Markdown text when `params.output` is 'md', otherwise a JSON object.
+  private async request(params: SearchParams, apiKey: string | undefined, callOptions?: SearchCallOptions): Promise<string | SearchParams> {
+    const markdown = params.output === 'md';
     const callerSignal = callOptions?.signal;
     let result: unknown;
     if (this.options.client) {
@@ -101,26 +145,46 @@ export class SearchRuntime {
           const body = await response.text().catch(() => '');
           throw new SerpApiSearchError(`SerpApi request failed (HTTP ${response.status})${errorReason(body, apiKey) || '.'}`);
         }
-        result = format === 'markdown' ? await response.text() : await response.json();
+        result = markdown ? await response.text() : await response.json();
       } catch (error) {
         if (error instanceof SerpApiSearchError) throw error;
         if (callerSignal?.aborted) throw new SerpApiSearchError('SerpApi request was cancelled.');
         throw new SerpApiSearchError('SerpApi request failed or timed out.');
       }
     }
-    if (format === 'markdown') {
+    if (markdown) {
       if (typeof result !== 'string') throw new TypeError('Search client must return a string for Markdown output.');
-      return formatMarkdown(result, engine, this.options.mode !== 'full', this.options.resultLimit === undefined ? 10 : this.options.resultLimit);
+      return result;
     }
     if (!result || typeof result !== 'object' || Array.isArray(result)) {
       throw new TypeError('Search client must return an object for JSON output.');
     }
-    const record = result as SearchParams;
-    // SerpApi reports empty searches as `error` with a Success status; real failures never have that status.
-    const metadata = record.search_metadata as SearchParams | undefined;
-    if (record.error && metadata?.status !== 'Success') {
-      throw new SerpApiSearchError(`SerpApi returned a search error${errorReason(record, apiKey) || '.'}`);
-    }
-    return formatJson(record, engine, this.options.mode !== 'full', this.options.resultLimit === undefined ? 10 : this.options.resultLimit);
+    return result as SearchParams;
   }
+}
+
+function compactExtract(result: SearchParams, operation: ExtractOperation): SearchParams {
+  if (operation === 'scrape') {
+    if (typeof result.markdown !== 'string' || !result.markdown.trim()) {
+      throw new SerpApiSearchError('SerpApi extraction returned no markdown. The page may have no extractable content or use a dedicated search engine.');
+    }
+    return { markdown: result.markdown };
+  }
+  const [key, fields] = extractLists[operation];
+  const parameters = result.search_parameters as SearchParams | undefined;
+  const metadata = result.search_metadata as SearchParams | undefined;
+  // A successful map or crawl that finds nothing omits its list.
+  if (!Object.hasOwn(result, key) && parameters?.engine === 'extract' && metadata?.status === 'Success') return { [key]: [] };
+  const items = result[key];
+  if (!Array.isArray(items)) {
+    throw new SerpApiSearchError(`Expected a list of ${key} from Extract ${operation}. Use full JSON to inspect the response; it may be malformed or from a redirected engine.`);
+  }
+  return {
+    [key]: items.map((item: unknown) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new SerpApiSearchError(`Expected an object in Extract ${operation}'s ${key} list.`);
+      }
+      return Object.fromEntries(fields.filter((field) => Object.hasOwn(item, field)).map((field) => [field, (item as SearchParams)[field]]));
+    }),
+  };
 }

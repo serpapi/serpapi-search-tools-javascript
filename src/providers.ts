@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   flightsSearch, hotelsSearch, imagesSearch, mapsSearch, newsSearch,
-  shoppingSearch, travelExploreSearch, videosSearch, webSearch,
+  shoppingSearch, travelExploreSearch, videosSearch, webCrawl, webFetch, webMap, webSearch,
 } from './tools.js';
 import type { SearchTool } from './tools.js';
 
@@ -21,6 +21,9 @@ export type BoundSearchTools<Tool = any> = {
   hotelsSearch: (...args: Parameters<typeof hotelsSearch>) => Tool;
   flightsSearch: (...args: Parameters<typeof flightsSearch>) => Tool;
   travelExploreSearch: (...args: Parameters<typeof travelExploreSearch>) => Tool;
+  webFetch: (...args: Parameters<typeof webFetch>) => Tool;
+  webMap: (...args: Parameters<typeof webMap>) => Tool;
+  webCrawl: (...args: Parameters<typeof webCrawl>) => Tool;
 };
 
 const providerPackages = {
@@ -133,6 +136,9 @@ export async function createSearchTools<Tool = any>(provider: AgentProvider | Se
     hotelsSearch: (options) => adapt(hotelsSearch(options)),
     flightsSearch: (options) => adapt(flightsSearch(options)),
     travelExploreSearch: (options) => adapt(travelExploreSearch(options)),
+    webFetch: (options) => adapt(webFetch(options)),
+    webMap: (options) => adapt(webMap(options)),
+    webCrawl: (options) => adapt(webCrawl(options)),
   };
 }
 
