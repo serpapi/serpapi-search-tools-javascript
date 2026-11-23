@@ -1,10 +1,10 @@
 # SerpApi Search Tools
 
-Typed web search, page reading and crawling, news, maps, image, shopping, video, hotel, flight, and destination-discovery tools for JavaScript and TypeScript AI agents. Based on the [Python search tools package](https://github.com/serpapi/serpapi-search-tools-python).
+Typed web search, page reading and crawling, news, maps, image, shopping, video, hotel, flight, and destination-discovery tools for JavaScript and TypeScript AI agents.
 
 Node.js 22+ is required. This is a server-side, ESM package; do not expose your SerpApi key in browser code.
 
-## Install
+## Installation
 
 ```bash
 npm install serpapi-search-tools
@@ -69,8 +69,7 @@ const search = await createSearchTools(toOpenAIAgentsTool);
 const webSearch = search.webSearch(); // FunctionTool, not any
 ```
 
-Native adapters are available for OpenAI Agents, LangChain/LangGraph, Vercel AI SDK, TanStack AI, Mastra, Claude Agent SDK, and Google ADK. Several Python integrations do not have a maintained TypeScript SDK counterpart and are therefore not included.
-
+Native adapters are available for OpenAI Agents, LangChain/LangGraph, Vercel AI SDK, TanStack AI, Mastra, Claude Agent SDK, and Google ADK.
 ```typescript
 import { createSearchTools } from 'serpapi-search-tools';
 
