@@ -20,9 +20,10 @@ try {
   }
   execFileSync(process.execPath, ['--input-type=module', '--eval', `
     import assert from 'node:assert/strict';
-    import { webSearch, flightsSearch, toMcpTool, detectAgentProvider, toAgentTool, createSearchTools } from 'serpapi-search-tools';
+    import { webSearch, flightsSearch, webFetch, toMcpTool, detectAgentProvider, toAgentTool, createSearchTools } from 'serpapi-search-tools';
     const tool = webSearch({ client: { search: () => 'Installed package works' } });
     assert.equal(await tool.execute({ query: 'coffee' }), 'Installed package works');
+    assert.equal(await webFetch({ client: { search: () => 'Fetched page' } }).execute({ url: 'https://example.com' }), 'Fetched page');
     assert.equal(toMcpTool(flightsSearch()).inputSchema.type, 'object');
     assert.equal(detectAgentProvider(), 'function');
     assert.equal(await toAgentTool(tool), tool);
@@ -30,14 +31,16 @@ try {
     assert.equal(await search.webSearch({ client: { search: () => 'Bound factory works' } }).execute({ query: 'coffee' }), 'Bound factory works');
   `], { cwd: temporary, stdio: 'pipe' });
   writeFileSync(join(temporary, 'consumer.ts'), `
-    import { webSearch, flightsSearch, createSearchTools, toAgentTools } from 'serpapi-search-tools';
+    import { webSearch, flightsSearch, webFetch, webCrawl, createSearchTools, toAgentTools } from 'serpapi-search-tools';
     const client = { search: async () => 'Result' };
     await webSearch({ client }).execute({ query: 'coffee' });
     await webSearch({ client }).execute({ query: 'coffee' }, { signal: new AbortController().signal });
     await flightsSearch({ client }).execute({ departureId: 'JFK', arrivalId: 'LHR', outboundDate: '2027-05-01' });
+    await webFetch({ client }).execute({ url: 'https://example.com' });
     const search = await createSearchTools('function');
     await search.webSearch({ client }).execute({ query: 'coffee' });
-    await toAgentTools([webSearch({ client }), flightsSearch({ client })], 'function');
+    await search.webCrawl({ client, defaultParams: { max_pages: 3 } }).execute({ url: 'https://example.com' });
+    await toAgentTools([webSearch({ client }), flightsSearch({ client }), webFetch({ client })], 'function');
     const typed = await createSearchTools((tool) => ({ label: tool.name }));
     const label: string = typed.hotelsSearch({ client }).label;
     // @ts-expect-error adapter-typed tools reject unknown properties
@@ -46,6 +49,8 @@ try {
     await webSearch({ client }).execute({});
     // @ts-expect-error unknown engines are not accepted
     webSearch({ allowedEngines: ['not-an-engine'] });
+    // @ts-expect-error Extract tools have no resultLimit; crawls are bounded by max_pages
+    webCrawl({ resultLimit: 5 });
     export { label };
   `);
   execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck', '--target', 'es2022', '--module', 'nodenext', 'consumer.ts'], { cwd: temporary, stdio: 'pipe' });
