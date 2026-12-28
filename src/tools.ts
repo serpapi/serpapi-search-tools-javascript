@@ -3,7 +3,7 @@ import { SearchRuntime } from './runtime.js';
 import type { ExtractOperation, SearchCallOptions, SearchOptions, SearchParams } from './runtime.js';
 
 export const WebSearchEngine = {
-  GOOGLE: 'google', GOOGLE_LIGHT: 'google_light', BING: 'bing', YAHOO: 'yahoo', DUCKDUCKGO: 'duckduckgo',
+  GOOGLE: 'google', GOOGLE_LIGHT: 'google_light', BING: 'bing', YAHOO: 'yahoo', DUCKDUCKGO: 'duckduckgo', SEARCH_INDEX: 'search_index',
 } as const;
 export const ShoppingSearchEngine = {
   GOOGLE_SHOPPING: 'google_shopping', AMAZON: 'amazon', WALMART: 'walmart', EBAY: 'ebay',
@@ -108,7 +108,7 @@ function multiEngine<Engine extends string>(
 
 export function webSearch(options: MultiEngineOptions<WebSearchEngine> = {}) {
   return multiEngine(options, 'web_search', 'Search general web pages with SerpApi.',
-    { google: 'q', google_light: 'q', bing: 'q', yahoo: 'p', duckduckgo: 'q' }, 'google_light', 10);
+    { google: 'q', google_light: 'q', bing: 'q', yahoo: 'p', duckduckgo: 'q', search_index: 'q' }, 'google_light', 10);
 }
 
 export function shoppingSearch(options: MultiEngineOptions<ShoppingSearchEngine> = {}) {

@@ -10,7 +10,7 @@ function capture(factory, options = {}) {
 
 test('all query engines map their native query parameter', async () => {
   for (const [factory, mapping] of [
-    [tools.webSearch, { google: 'q', google_light: 'q', bing: 'q', yahoo: 'p', duckduckgo: 'q' }],
+    [tools.webSearch, { google: 'q', google_light: 'q', bing: 'q', yahoo: 'p', duckduckgo: 'q', search_index: 'q' }],
     [tools.shoppingSearch, { google_shopping: 'q', amazon: 'k', walmart: 'query', ebay: '_nkw' }],
   ]) {
     const { tool, requests } = capture(factory);
@@ -26,6 +26,15 @@ test('all query engines map their native query parameter', async () => {
     await tool.execute({ query: 'coffee' });
     assert.deepEqual(requests[0], { [parameter]: 'coffee', engine, output: 'md' });
   }
+});
+
+test('web search defaults to Google Light unless configured to use Search Index', async () => {
+  const standard = capture(tools.webSearch);
+  const searchIndex = capture(tools.webSearch, { defaultEngine: tools.WebSearchEngine.SEARCH_INDEX });
+  await standard.tool.execute({ query: 'coffee' });
+  await searchIndex.tool.execute({ query: 'coffee' });
+  assert.equal(standard.requests[0].engine, 'google_light');
+  assert.equal(searchIndex.requests[0].engine, 'search_index');
 });
 
 test('engine selection is constrained in schemas and at execution', async () => {

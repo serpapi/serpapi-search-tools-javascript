@@ -27,7 +27,7 @@ Each constructor synchronously returns a provider-neutral tool with `name`, `des
 
 | Constructor | Engines | Required Inputs | Default Limit |
 | --- | --- | --- | --- |
-| `webSearch` | Google Light (default), Google, Bing, Yahoo, DuckDuckGo | `query` | 10 |
+| `webSearch` | Google Light (default), Google, Bing, Yahoo, DuckDuckGo, [SerpApi Search Index](https://serpapi.com/search-index-api) | `query` | 10 |
 | `webFetch` | Extract (read one page) | `url` | — |
 | `webMap` | Extract (list a site's URLs) | `url` | — |
 | `webCrawl` | Extract (read linked pages) | `url` | 10 pages (`max_pages`) |
@@ -46,10 +46,10 @@ Tools expose only their documented inputs and reject unknown fields. Multi-engin
 import { webSearch, shoppingSearch, WebSearchEngine } from 'serpapi-search-tools';
 
 const web = webSearch({
-	allowedEngines: [WebSearchEngine.GOOGLE_LIGHT, WebSearchEngine.BING],
+	allowedEngines: [WebSearchEngine.GOOGLE_LIGHT, WebSearchEngine.SEARCH_INDEX],
 	defaultEngine: WebSearchEngine.GOOGLE_LIGHT,
 });
-await web.execute({ query: 'coffee', engine: 'bing' });
+await web.execute({ query: 'coffee', engine: WebSearchEngine.SEARCH_INDEX });
 await shoppingSearch().execute({ query: 'coffee grinder', engine: 'amazon' });
 ```
 

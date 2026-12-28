@@ -9,6 +9,7 @@ const sections: Record<string, readonly string[]> = {
   bing: ['answer_box', 'knowledge_graph', 'copilot_answer', 'organic_results'],
   yahoo: ['answer_box', 'knowledge_graph', 'organic_results'],
   duckduckgo: ['knowledge_graph', 'organic_results'],
+  search_index: ['knowledge_graph', 'organic_results'],
   google_news: ['news_results'], google_maps: ['local_results', 'place_results'],
   google_images: ['images_results'], google_shopping: ['shopping_results'],
   amazon: ['organic_results'], walmart: ['organic_results'], ebay: ['organic_results'],
@@ -80,11 +81,34 @@ function dropCells(line: string, indices: ReadonlySet<number>): string {
   return parts.filter((_, index) => !indices.has(index - offset)).join('|');
 }
 
+// Search Index can return plain title/URL/snippet blocks instead of headed tables.
+function searchIndexBlockEnd(body: string, start: number, limit: number | null): number | undefined {
+  const entry = /(?!#{1,6}[ \t])\S[^\r\n]*\r?\nhttps?:\/\/\S+[ \t]*(?=\r?\n|$)/y;
+  entry.lastIndex = start;
+  if (!entry.test(body)) return undefined;
+  if (limit === null) return body.length;
+
+  const separators = /(?<=\n)(?:[ \t]*\r?\n)+/g;
+  separators.lastIndex = entry.lastIndex;
+  let remaining = limit;
+  let separator: RegExpExecArray | null;
+  while ((separator = separators.exec(body)) !== null) {
+    entry.lastIndex = separators.lastIndex;
+    if (entry.test(body) && --remaining === 0) return separator.index;
+  }
+  return body.length;
+}
+
 // Slices SerpApi's original text instead of re-serializing, so URLs and cells reach the model unchanged.
 export function formatMarkdown(result: string, engine: string, compact: boolean, limit: number | null): string {
   if (!compact && limit === null) return result;
   const frontmatter = result.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)?.[0] ?? '';
   const body = result.slice(frontmatter.length);
+  if (engine === 'search_index') {
+    const start = /^(?:[ \t]*\r?\n)*/.exec(body)![0].length;
+    const end = searchIndexBlockEnd(body, start, limit);
+    if (end !== undefined) return compact ? body.slice(start, end) : result.slice(0, frontmatter.length + end);
+  }
   const tree = processor.parse(body);
   const wanted = new Set((sections[engine] ?? []).map(headingKey));
   const limited = new Set([...wanted].filter((heading) => !['answer box', 'knowledge graph', 'ai overview', 'copilot answer', 'place results'].includes(heading)));
