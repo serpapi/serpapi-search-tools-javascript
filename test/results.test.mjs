@@ -9,6 +9,21 @@ test('JSON compact keeps engine-specific sections, limits results, and does not 
   assert.equal(response.organic_results.length, 2);
 });
 
+test('Search Index compact JSON keeps the knowledge graph and limits organic results', async () => {
+  const knowledgeGraph = { title: 'Coffee', description: 'A brewed drink.' };
+  const response = {
+    search_metadata: { status: 'Success' },
+    knowledge_graph: knowledgeGraph,
+    organic_results: [{ title: 'One' }, { title: 'Two' }],
+    related_searches: [{ query: 'related' }],
+  };
+  const tool = webSearch({ defaultEngine: 'search_index', responseFormat: 'json', resultLimit: 1, client: { search: () => response } });
+  assert.deepEqual(JSON.parse(await tool.execute({ query: 'coffee' })), {
+    knowledge_graph: knowledgeGraph,
+    organic_results: [{ title: 'One' }],
+  });
+});
+
 test('full JSON keeps metadata and supporting fields but still limits result lists', async () => {
   const response = { search_metadata: { status: 'Success' }, organic_results: [{ title: 'One' }, { title: 'Two' }] };
   const options = { responseFormat: 'json', mode: 'full', client: { search: () => response } };
@@ -67,6 +82,27 @@ test('compact Markdown filters sections and limits top-level tables without trun
   assert.ok(result.includes('B'));
   assert.ok(!result.includes('Private metadata'));
   assert.ok(!result.includes('engine:'));
+});
+
+test('Search Index compact Markdown keeps the knowledge graph and limits organic results', async () => {
+  const knowledgeGraph = '## Knowledge Graph\nCoffee is a brewed drink.';
+  const firstResult = '## Organic Results\n| Title |\n| --- |\n| One |';
+  const response = `## Search Metadata\nPrivate metadata\n\n${knowledgeGraph}\n\n${firstResult}\n| Two |\n\n## Related Searches\nRelated`;
+  const tool = webSearch({ defaultEngine: 'search_index', responseFormat: 'markdown', resultLimit: 1, client: { search: () => response } });
+  assert.equal(await tool.execute({ query: 'coffee' }), `${knowledgeGraph}\n\n${firstResult}\n`);
+});
+
+test('Search Index Markdown limits plain result blocks in compact and full modes', async () => {
+  const frontmatter = '---\r\nengine: search_index\r\n---\r\n';
+  const firstTwo = [
+    'One', 'https://example.com/one', 'First snippet.', '',
+    'Another paragraph of the first snippet.', '',
+    'Two', 'https://example.com/two', 'Second snippet.', '',
+  ].join('\r\n');
+  const response = `${frontmatter}\r\n${firstTwo}\r\nThree\r\nhttps://example.com/three\r\nThird snippet.\r\n`;
+  const options = { defaultEngine: 'search_index', responseFormat: 'markdown', resultLimit: 2, client: { search: () => response } };
+  assert.equal(await webSearch(options).execute({ query: 'coffee' }), firstTwo);
+  assert.equal(await webSearch({ ...options, mode: 'full' }).execute({ query: 'coffee' }), `${frontmatter}\r\n${firstTwo}`);
 });
 
 test('full Markdown preserves metadata, and unlimited mode is byte-for-byte unchanged', async () => {
